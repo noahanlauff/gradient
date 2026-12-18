@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B0A14">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Gradient shows your Schoology grades and GPA on one screen, and lets you try what-if scores without touching the real ones.">
+  <title>Gradient</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23FF6FB5'/%3E%3Cstop offset='1' stop-color='%232DE2FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='%230B0A14'/%3E%3Cpath d='M7 22 13 14l5 4 7-9' fill='none' stroke='url(%23g)' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"><i class="blob blob-a"></i><i class="blob blob-b"></i><i class="hud-grid"></i></div>
+
+  <header class="bar glass" id="bar" hidden>
+    <a class="brand" href="#/" data-act="home" aria-label="Gradient home">
+      <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF6FB5"/><stop offset="1" stop-color="#2DE2FF"/></linearGradient></defs><path d="M5 23 12 14l6 4.5L27 8" fill="none" stroke="url(#brand-g)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Gradient</span>
+    </a>
+    <span class="bar-status" id="status"></span>
+    <button class="icon-btn" data-act="connect" aria-label="Sync from Schoology">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.7 5.6M4 12a8 8 0 0 1 13.7-5.6M17.5 3v3.6h-3.6M6.5 21v-3.6h3.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="icon-btn" data-act="settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="15" cy="7" r="2.3" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="9" cy="17" r="2.3" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>
+    </button>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+  <div id="sheet-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+
+  <noscript><p style="padding:24px;color:#F5F4FB">Gradient needs JavaScript turned on to work.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
