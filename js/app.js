@@ -777,7 +777,7 @@ function connectHTML(device) {
     <div class="sheet-head"><h2>Connect Schoology</h2>${closeBtn}</div>
     ${autoNote}
     <p>${auto
-      ? 'Auto-sync is a small add-on for Chrome, Edge, Brave or Arc on a computer. It re-checks Schoology every 30 minutes while the browser is open, using the login the browser already has, and keeps Gradient and your groups up to date. No password or key is ever typed into Gradient.'
+      ? 'Auto-sync is a small add-on for Chrome, Edge, Brave or Arc on a computer. It re-checks Schoology every 5 minutes while the browser is open, using the login the browser already has, and keeps Gradient and your groups up to date. No password or key is ever typed into Gradient.'
       : 'Gradient reads your grades from a Schoology tab you are already logged in to. You set up one bookmark, once. No password or key is ever typed into Gradient.'}</p>
     <div class="tabs" role="group" aria-label="Device">${tab('computer', 'Computer')}${tab('iphone', 'iPhone or iPad')}${tab('android', 'Android')}${tab('auto', 'Auto-sync')}</div>
     <ol class="steps">${steps}</ol>
