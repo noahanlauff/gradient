@@ -406,6 +406,19 @@ testAsync('two people on a GPA board and a class board', async () => {
   eq(await friend.open(code), null);
 });
 
+testAsync('the bookmark and the extension read Schoology with the same code', async () => {
+  const part = async (path) => {
+    const text = await (await fetch(path, { cache: 'no-store' })).text();
+    const m = text.match(/\/\/ >>> reader[\s\S]*\/\/ <<< reader/);
+    if (!m) throw new Error(`no reader found in ${path}`);
+    return m[0];
+  };
+  const a = await part('../sync.js');
+  const b = await part('../extension/reader.js');
+  eq(a.length > 5000, true, 'has the reader');
+  eq(a === b, true, 'copies match');
+});
+
 await Promise.all(later);
 window.__results = results;
 const failed = results.filter((r) => !r.ok);
