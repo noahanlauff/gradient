@@ -1,4 +1,4 @@
-// The shared database that real leaderboards are kept in: a free Firebase project.
+// The shared database that real groups are kept in: a free Firebase project.
 //
 // Each browser signs in anonymously, which gives it an id of its own without anyone
 // making an account or typing a password. The database's rules (firestore.rules) only
@@ -12,13 +12,13 @@ const KEY = 'AIzaSyC4ZqcaskXQug8DFxacOKiaE2ouH4DTYMg';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 const AUTH_KEY = 'gradient.boards.auth.v1';
 
-const OFFLINE = 'Could not reach the leaderboards. Check your connection and try again.';
+const OFFLINE = 'Could not reach your groups. Check your connection and try again.';
 
 function problem(status) {
-  if (status === 403) return 'That was not allowed. The board may be gone, or you were removed from it.';
+  if (status === 403) return 'That was not allowed. The group may be gone, or you were removed from it.';
   if (status === 409) return 'That code is taken. Try again.';
-  if (status === 429) return 'Leaderboards are busy right now. Try again in a while.';
-  return 'The leaderboards did not answer properly. Try again.';
+  if (status === 429) return 'Groups are busy right now. Try again in a while.';
+  return 'Groups did not answer properly. Try again.';
 }
 
 async function send(url, options) {
@@ -137,7 +137,7 @@ export function remoteBackend() {
 
     async put(code, entry) {
       const res = await call('PATCH', `/boards/${id(code)}/entries/${id(entry.uid)}`, pack(entry));
-      if (!res) throw new Error('That board no longer exists.');
+      if (!res) throw new Error('That group no longer exists.');
     },
 
     async remove(code, who) {

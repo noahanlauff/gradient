@@ -234,6 +234,25 @@ export function historyOf(course, list = course.assignments, cal = calibration(c
   return points;
 }
 
+// The most recent day of grading: how far the grade moved that day, and what moved it most.
+export function latestChange(points) {
+  if (points.length < 2) return null;
+  const last = points[points.length - 1];
+  const before = points[points.length - 2];
+  const biggest = [...last.items].sort((a, b) => Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0))[0];
+  return { t: last.t, delta: round(last.percent - before.percent, 4), title: biggest ? biggest.title : '', count: last.items.length };
+}
+
+// The grade as it stood just before a moment in time. null if nothing was graded by then.
+export function percentBefore(points, t) {
+  let out = null;
+  for (const p of points) {
+    if (p.t >= t) break;
+    out = p.percent;
+  }
+  return out;
+}
+
 // The big picture for the top of a class page, with no single assignment named.
 export function summarize(points, windowDays = 21) {
   if (!points.length) return { kind: 'empty' };

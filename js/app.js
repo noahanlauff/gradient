@@ -1,6 +1,6 @@
 import * as S from './store.js';
 import { state } from './store.js';
-import { impacts, historyOf, summarize, summaryText, letterOf, isCounted } from './engine.js';
+import { impacts, historyOf, summarize, summaryText, letterOf, isCounted, latestChange, DAY } from './engine.js';
 import { createChart, sparkline } from './chart.js';
 import * as Boards from './boardsui.js';
 
@@ -15,6 +15,16 @@ const signed = (n, places = 2) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs
 const trim = (n) => (n == null ? '' : String(Math.round(n * 100) / 100));
 const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// "today", "yesterday", "Tue", then a date once it is more than a week back.
+function dayWord(t) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((today.getTime() - t) / DAY);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return new Date(t).toLocaleDateString(undefined, { weekday: 'short' });
+  return fmtDate(t);
+}
 
 const viewEl = $('#view');
 const barEl = $('#bar');
@@ -211,7 +221,7 @@ function drawWelcome() {
       <h1 class="rise" style="--i:2">Your grades and GPA on one screen.</h1>
       <p class="rise" style="--i:3">Change any score to see what it would do to your grade. Real grades stay pink, what-if grades turn cyan, and nothing in Schoology is touched.</p>
       <div class="preview rise" style="--i:4" aria-hidden="true"><span class="p-real">87.4%</span><span class="p-arrow">→</span><span class="p-if">90.1%</span></div>
-      ${Boards.hasPending() ? '<p class="invite-note rise" style="--i:4">You were invited to a leaderboard. Connect Schoology and you will land on it.</p>' : ''}
+      ${Boards.hasPending() ? '<p class="invite-note rise" style="--i:4">You were invited to a group. Connect Schoology and you will land in it.</p>' : ''}
       <div class="cta rise" style="--i:5">
         <button class="btn primary" data-act="connect">Connect Schoology</button>
         <button class="btn" data-act="demo">Try the demo</button>
@@ -245,6 +255,13 @@ function cardHTML({ course, v }, i, intro, pulse) {
   if (s.kind === 'up' || s.kind === 'down') trend = `<span class="delta ${s.kind}" title="Change over the last 3 weeks">${s.kind === 'up' ? '▲' : '▼'} ${one(Math.abs(s.delta))}%</span>`;
   else if (s.kind === 'flat') trend = '<span class="delta" title="Change over the last 3 weeks">steady</span>';
   const line = sparkline(v.edited ? historyOf(course, v.list, v.cal) : hist, { whatif: v.edited });
+  // The latest real grade update: how far it moved the grade, what it was, and when.
+  const last = latestChange(hist);
+  let latest = '';
+  if (last) {
+    const dir = last.delta > 0.004 ? ' up' : last.delta < -0.004 ? ' down' : '';
+    latest = `<span class="chg${dir}">${signed(last.delta, Math.abs(last.delta) < 0.1 && dir ? 2 : 1)}</span><span class="latest-what"><b>${esc(last.title) || 'Graded'}</b>${last.count > 1 ? ` +${last.count - 1} more` : ''} · ${dayWord(last.t)}</span>`;
+  }
   return `
     <a class="card class-card${v.edited ? ' whatif' : ''}${intro ? ' rise' : ''}${pulse ? ' pulse' : ''}" style="--i:${i + 3}" href="#/class/${encodeURIComponent(course.id)}" data-course="${esc(course.id)}">
       <span class="card-top">
@@ -255,6 +272,7 @@ function cardHTML({ course, v }, i, intro, pulse) {
       <span class="card-title">${esc(course.title)}</span>
       <span class="card-sub">${esc(course.section) || '&nbsp;'}</span>
       <span class="card-grade"><span class="pct">${one(v.now.percent)}<small>%</small></span><span class="letter">${letter}</span></span>
+      <span class="card-latest"${last ? ' title="Latest grade update"' : ''}>${latest}</span>
       <span class="card-foot"><span class="was">${v.edited ? `Real <b>${one(v.real.percent)}%</b>` : ''}</span>${line}</span>
     </a>`;
 }
@@ -279,11 +297,7 @@ function drawHome() {
         ${gpaBlock('unweighted', 'Unweighted', g.now.unweighted, g.real.unweighted, 4, g.edited)}
       </div>
     </section>
-    <a class="card lb-link${intro ? ' rise' : ''}" style="--i:1" href="#/boards">
-      <span class="lb-ico">${Boards.PODIUM}</span>
-      <span class="lb-link-text"><b>Leaderboards</b><small>Compare your GPA or a class grade with friends</small></span>
-      <span class="chev" aria-hidden="true">›</span>
-    </a>
+    ${Boards.homeHTML(intro)}
     <div class="section-head${intro ? ' rise' : ''}" style="--i:2">
       <h2>Classes</h2>
       <span class="micro">${state.data.student.name ? esc(state.data.student.name) + ' · ' : ''}${esc(rows[0] ? rows[0].course.period : '')}</span>
@@ -310,6 +324,7 @@ function drawHome() {
   seenEdited.clear();
   for (const x of rows) if (x.v.edited) seenEdited.add(x.course.id);
   introPlayed = true;
+  Boards.mountHome();
 }
 
 // ---- Class page --------------------------------------------------------------
@@ -543,9 +558,17 @@ function refreshClass() {
   }
 }
 
+// What sits under the graph until it is touched: the last few real grade updates.
 function showHint() {
   ctx.detail = 'hint';
-  $('#c-detail').innerHTML = '<p class="detail-hint">Drag across the graph to see what was graded each day.</p>';
+  const recent = [];
+  const hist = S.realHistory(ctx.course);
+  for (let i = hist.length - 1; i >= 0 && recent.length < 3; i--) {
+    for (const it of [...hist[i].items].reverse()) if (it.delta != null && recent.length < 3) recent.push({ ...it, t: hist[i].t });
+  }
+  $('#c-detail').innerHTML = `
+    ${recent.length ? `<div class="detail-head"><b>Latest updates</b></div><ul class="movers">${recent.map((it) => moverHTML(it, it.t)).join('')}</ul>` : ''}
+    <p class="detail-hint">Drag across the graph to see what was graded each day.</p>`;
 }
 
 function moverHTML(item, showDate) {
