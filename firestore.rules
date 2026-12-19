@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// Gradient leaderboards. A copy of the rules set on the database, kept here for reference.
+//
+// boards/{code}                 one leaderboard; the 8-character code is the invite
+// boards/{code}/entries/{uid}   one person's line on that board
+// boards/{code}/banned/{uid}    someone the board's owner removed, so they cannot come back
+//
+// Boards cannot be listed, so a board is only reachable by someone who has its code.
+// A person can only write their own line, and only numbers in a sane range.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function text(v, max) {
+      return v is string && v.size() > 0 && v.size() <= max;
+    }
+    function between(v, max) {
+      return v == null || (v is number && v >= 0 && v <= max);
+    }
+    function entryOk(d, uid) {
+      return d.keys().hasOnly(['uid', 'name', 'updatedAt', 'weighted', 'unweighted', 'prevWeighted', 'prevUnweighted', 'count', 'percent', 'prevPercent', 'rounds'])
+        && d.uid == uid
+        && text(d.name, 24)
+        && between(d.get('updatedAt', null), 4000000000000)
+        && between(d.get('weighted', null), 5)
+        && between(d.get('unweighted', null), 4)
+        && between(d.get('prevWeighted', null), 5)
+        && between(d.get('prevUnweighted', null), 4)
+        && between(d.get('count', null), 40)
+        && between(d.get('percent', null), 200)
+        && between(d.get('prevPercent', null), 200)
+        && (d.get('rounds', false) is bool);
+    }
+
+    match /boards/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && code.matches('^[A-Z0-9]{8}$')
+        && request.resource.data.keys().hasOnly(['code', 'kind', 'name', 'classTitle', 'owner', 'createdAt'])
+        && request.resource.data.code == code
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.kind in ['gpa', 'class']
+        && text(request.resource.data.name, 40)
+        && request.resource.data.get('classTitle', '') is string
+        && request.resource.data.get('classTitle', '').size() <= 80
+        && request.resource.data.createdAt is number;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      match /entries/{uid} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && exists(/databases/$(database)/documents/boards/$(code))
+          && !exists(/databases/$(database)/documents/boards/$(code)/banned/$(uid))
+          && entryOk(request.resource.data, uid);
+        allow delete: if signedIn()
+          && (request.auth.uid == uid
+            || get(/databases/$(database)/documents/boards/$(code)).data.owner == request.auth.uid);
+      }
+
+      match /banned/{uid} {
+        allow read, delete: if signedIn()
+          && get(/databases/$(database)/documents/boards/$(code)).data.owner == request.auth.uid;
+        allow create, update: if signedIn()
+          && get(/databases/$(database)/documents/boards/$(code)).data.owner == request.auth.uid
+          && uid != request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == uid;
+      }
+    }
+  }
+}
