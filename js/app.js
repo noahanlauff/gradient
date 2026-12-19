@@ -744,6 +744,13 @@ function connectHTML(device) {
       <li><div>Drag this button onto the bookmarks bar<br><a class="bookmark" data-act="bookmark" href="${esc(bookmarkCode())}">Gradient</a></div></li>
       <li><div>Open Schoology and log in the way you normally do<br><span style="display:inline-block;margin-top:8px">${open}</span></div></li>
       <li><div>Click the Gradient bookmark<small>Your grades open here a few seconds later.</small></div></li>`;
+  } else if (device === 'auto') {
+    steps = `
+      <li><div>Download Gradient Auto-Sync and unzip it<br><a class="btn small" style="margin-top:8px" href="gradient-autosync.zip" download>Download</a><small style="margin-top:8px">Keep the unzipped folder somewhere it can stay, like Documents.</small></div></li>
+      <li><div>Open your browser's extensions page<small>Type chrome://extensions into the address bar and press Enter. In Edge it is edge://extensions.</small></div></li>
+      <li><div>Turn on Developer mode<small>The switch is in the top right corner of that page.</small></div></li>
+      <li><div>Click Load unpacked and pick the gradient-autosync folder</div></li>
+      <li><div>Stay logged in to Schoology in that browser<br><span style="display:inline-block;margin-top:8px">${open}</span></div></li>`;
   } else if (device === 'iphone') {
     steps = `
       <li><div>Copy Gradient's code<br><span style="display:inline-block;margin-top:8px">${copy}</span></div></li>
@@ -759,12 +766,24 @@ function connectHTML(device) {
       <li><div>Open Schoology in Chrome and log in<br><span style="display:inline-block;margin-top:8px">${open}</span></div></li>
       <li><div>Tap the address bar, type Gradient, and tap the bookmark with the star<small>On Android a bookmark like this only runs from the address bar.</small></div></li>`;
   }
+  const auto = device === 'auto';
+  let autoNote = '';
+  if (extension) {
+    autoNote = extension.status === 'login' || extension.status === 'error'
+      ? '<p class="auto-note bad">Auto-sync is installed, but it could not read Schoology. Log in to Schoology in this browser.</p>'
+      : `<p class="auto-note">Auto-sync is on in this browser${extension.checkedAt ? `. Last checked ${ago(extension.checkedAt)}` : ''}.</p>`;
+  }
   return `
     <div class="sheet-head"><h2>Connect Schoology</h2>${closeBtn}</div>
-    <p>Gradient reads your grades from a Schoology tab you are already logged in to. You set up one bookmark, once. No password or key is ever typed into Gradient.</p>
-    <div class="tabs" role="group" aria-label="Device">${tab('computer', 'Computer')}${tab('iphone', 'iPhone or iPad')}${tab('android', 'Android')}</div>
+    ${autoNote}
+    <p>${auto
+      ? 'Auto-sync is a small add-on for Chrome, Edge, Brave or Arc on a computer. It re-checks Schoology every 30 minutes while the browser is open, using the login the browser already has, and keeps Gradient and your groups up to date. No password or key is ever typed into Gradient.'
+      : 'Gradient reads your grades from a Schoology tab you are already logged in to. You set up one bookmark, once. No password or key is ever typed into Gradient.'}</p>
+    <div class="tabs" role="group" aria-label="Device">${tab('computer', 'Computer')}${tab('iphone', 'iPhone or iPad')}${tab('android', 'Android')}${tab('auto', 'Auto-sync')}</div>
     <ol class="steps">${steps}</ol>
-    <p style="margin-top:18px">After that, syncing again is one tap on the bookmark while Schoology is open.</p>`;
+    <p style="margin-top:18px">${auto
+      ? 'It does not work on phones, so keep the bookmark there. Your phone still sees your groups update, because the computer does the syncing. School-managed Chromebooks usually do not allow add-ons like this.'
+      : 'After that, syncing again is one tap on the bookmark while Schoology is open.'}</p>`;
 }
 
 function openConnect() {
@@ -822,7 +841,8 @@ document.addEventListener('click', (e) => {
   }
   if (act === 'reset-all') {
     S.resetAll();
-    return swap(redraw);
+    swap(redraw);
+    return tell('ready'); // grades that arrived during the what-if can load now
   }
   if (Boards.handle(act, actEl)) return;
   if (!ctx) return;
@@ -941,10 +961,92 @@ document.addEventListener('visibilitychange', () => {
   Boards.refreshOpen();
 });
 
+// ---- Auto-sync (the optional browser extension) -------------------------------
+// The extension reads Schoology in the background and hands the grades over as a
+// message. They are checked exactly like a sync from the bookmark.
+
+const EXTENSION = 'chrome-extension://hmhedchbalbnnjmiehmkccnpopgokbbo';
+// True when this copy of Gradient is the hidden one the extension opens to save a sync.
+const embedded = window.parent !== window && !!location.ancestorOrigins && location.ancestorOrigins[0] === EXTENSION;
+
+let extension = null; // { status, checkedAt } once the extension has said hello
+let freshBusy = false;
+let heldNotice = false;
+
+function tell(what) {
+  const msg = { gradient: what };
+  if (embedded) window.parent.postMessage(msg, EXTENSION);
+  else window.postMessage(msg, location.origin);
+}
+
+async function takeFresh(packed) {
+  if (freshBusy) return;
+  freshBusy = true;
+  try {
+    const data = await S.decodeImport(packed);
+    // Real grades take over from the demo, the same as a first sync.
+    const had = state.data && state.data.source !== 'demo' ? state.data : null;
+    if (had && data.syncedAt <= had.syncedAt) return;
+    if (had && S.sameGrades(had, data)) {
+      // Nothing moved. Note the time of the check. Groups only need telling when a new
+      // week has started, because the weekly board starts again every Monday.
+      const newWeek = Boards.weekId(had.syncedAt) !== Boards.weekId(data.syncedAt);
+      S.touch(data.syncedAt);
+      if (!embedded) updateStatus();
+      if (newWeek) await Boards.synced();
+      return;
+    }
+    if (S.anyEdits()) {
+      // Do not wipe a what-if in progress. The new grades load once it is reset.
+      if (!heldNotice) toast('New grades are in. Reset your what-if changes to load them.');
+      heldNotice = true;
+      return;
+    }
+    const first = !had;
+    S.setRealData(data);
+    heldNotice = false;
+    const pushed = Boards.synced();
+    if (embedded) {
+      await pushed;
+      return;
+    }
+    shownGpa = {};
+    seenEdited.clear();
+    if (first) {
+      const invite = Boards.takePending();
+      history.replaceState(null, '', location.pathname + location.search + (invite ? `#/join/${invite}` : '#/'));
+      current = null;
+      introPlayed = false;
+      render({ animate: false });
+      toast(`Synced ${data.courses.length} ${data.courses.length === 1 ? 'class' : 'classes'} from Schoology`);
+    } else {
+      redraw();
+      current = route();
+      toast('Grades updated from Schoology');
+    }
+    await pushed;
+  } catch (err) {
+    // Unreadable data is ignored, the same as a bad link would be.
+  } finally {
+    freshBusy = false;
+  }
+}
+
+window.addEventListener('message', (e) => {
+  const m = e.data;
+  if (!m || typeof m !== 'object' || typeof m.gradient !== 'string') return;
+  // Only the extension sends these: its script on this page, or its own hidden page.
+  const ours = embedded ? e.source === window.parent && e.origin === EXTENSION : e.source === window && e.origin === location.origin;
+  if (!ours) return;
+  if (m.gradient === 'extension') extension = { status: String(m.status || ''), checkedAt: Number(m.checkedAt) || null };
+  else if (m.gradient === 'fresh' && typeof m.packed === 'string') takeFresh(m.packed).then(() => tell('done'));
+});
+
 // ---- Start -------------------------------------------------------------------
 
 async function boot() {
   S.boot();
+  if (embedded) return; // nobody is looking: wait for the extension's grades, draw nothing
   if (location.hash.startsWith('#import=')) {
     try {
       const data = await S.decodeImport(location.hash.slice('#import='.length));
@@ -970,4 +1072,4 @@ async function boot() {
 }
 
 Boards.initBoards({ viewEl, $, $$, esc, one, two, ago, toast, openSheet, closeBtn, reduce, swap, ICON_X });
-boot();
+boot().then(() => tell('ready'));

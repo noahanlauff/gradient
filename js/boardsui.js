@@ -127,10 +127,12 @@ export function routeOf(hash) {
 }
 
 // After a sync from Schoology, bring every group up to date.
+export const weekId = (t) => B.weekOf(t).id;
+
 export function synced() {
   const svc = service();
   seen.clear();
-  if (svc && state.data.source !== 'demo') svc.pushAll();
+  return svc && state.data.source !== 'demo' ? svc.pushAll() : Promise.resolve();
 }
 
 // ---- Small pieces -----------------------------------------------------------------

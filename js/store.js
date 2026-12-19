@@ -129,6 +129,14 @@ export function setRealData(data) {
   } catch (e) { /* fine */ }
 }
 
+// The same grades were read again later: only the time of the sync moves on.
+export function touch(syncedAt) {
+  state.data.syncedAt = syncedAt;
+  write(KEYS.data, state.data);
+}
+
+export const sameGrades = (a, b) => JSON.stringify([a.courses, a.other, a.student]) === JSON.stringify([b.courses, b.other, b.student]);
+
 export function hasSavedReal() {
   return !!read(KEYS.data);
 }
