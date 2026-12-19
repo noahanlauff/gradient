@@ -430,7 +430,7 @@ body::before {
 .steps li::before { content: counter(s); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--mono); border: 1px solid var(--line-strong); color: var(--text-2); }
 .steps small { display: block; color: var(--text-3); font-size: 13px; margin-top: 2px; }
 .bookmark { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 16px; border-radius: 12px; font-weight: 700; cursor: grab; color: #0b0a14; background: linear-gradient(90deg, var(--pink), var(--cyan)); }
-.tabs { display: flex; gap: 6px; margin: 14px 0 4px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 4px; }
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 
 /* ---- Toast ---- */
@@ -633,3 +633,7 @@ a.board-card:active { transform: scale(0.985); }
   .g-home > .g-prev { flex: 0 0 86%; scroll-snap-align: start; }
   .g-home > .g-prev:only-child { flex-basis: 100%; }
 }
+
+/* ---- Auto-sync ---- */
+.auto-note { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; font-size: 14px; color: var(--green) !important; background: rgb(var(--green-rgb) / 0.1); border: 1px solid rgb(var(--green-rgb) / 0.3); }
+.auto-note.bad { color: var(--red) !important; background: rgb(var(--red-rgb) / 0.1); border-color: rgb(var(--red-rgb) / 0.3); }
