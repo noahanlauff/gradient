@@ -50,9 +50,10 @@ Gradient is a student project. It is not made by, or connected to, Schoology, Po
 ## Auto-sync (optional, computers only)
 
 `extension/` is a small browser extension for Chrome, Edge, Brave and Arc on a computer.
-Every 30 minutes while the browser is open it reads your own grades from Schoology with
-the login the browser already has, and hands them to Gradient, so your grades and your
-groups stay up to date without the bookmark.
+Every 5 minutes while the browser is open it takes a quick look at your own grades in
+Schoology with the login the browser already has (two small requests). When something
+changed, and at least every 30 minutes, it reads everything and hands it to Gradient, so
+your grades and your groups stay up to date without the bookmark.
 
 - It never sees your password, and it runs only in your own browser. There is no server.
 - It talks to two sites only: `fuhsd.schoology.com` (to read) and this site (to hand over).
