@@ -274,11 +274,71 @@ test('entries from other people are cleaned', () => {
   eq(B.validCode(B.makeCode()), true);
 });
 
+test('the latest grade update names the day and the biggest mover', () => {
+  const hist = E.historyOf(points);
+  const last = E.latestChange(hist);
+  eq(last.t, hist[hist.length - 1].t);
+  eq(last.delta, hist[2].percent - hist[1].percent);
+  eq(last.title, 'a3');
+  eq(last.count, 1);
+  eq(E.latestChange(hist.slice(0, 1)), null);
+  eq(E.percentBefore(hist, T0 + 5 * D), hist[1].percent);
+  eq(E.percentBefore(hist, T0), null);
+});
+
+test('a week starts on Monday at midnight in California', () => {
+  const w = B.weekOf(Date.UTC(2026, 11, 18, 20, 0, 0)); // Friday noon, Pacific
+  eq(w.id, '2026-12-14');
+  eq(w.start, Date.UTC(2026, 11, 14, 8, 0, 0));
+  eq(B.weekOf(w.start).id, '2026-12-14');
+  eq(B.weekOf(w.start - 1).id, '2026-12-07');
+  // The Sunday the clocks go forward still belongs to the week that began on Monday the 2nd.
+  const spring = B.weekOf(Date.UTC(2026, 2, 8, 20, 0, 0));
+  eq(spring.id, '2026-03-02');
+  eq(spring.start, Date.UTC(2026, 2, 2, 8, 0, 0));
+});
+
+test('the weekly score is the change since Monday', () => {
+  const monday = B.weekOf(T0 + 20 * D).start;
+  const course = (id, title, list) => ({ id, title, weighted: false, reported: null, categories: [{ id: 'all', title: 'All', weight: null, reported: null }], assignments: list });
+  const at = (id, earned, t) => ({ id, title: id, categoryId: 'all', earned, max: 100, exception: 0, factor: 1, gradedAt: t, due: null });
+  const data = {
+    syncedAt: monday + 3 * D,
+    courses: [
+      course('k1', 'Chemistry', [at('p1', 80, monday - 5 * D), at('p2', 100, monday + D)]), // 80 -> 90
+      course('k2', 'World History', [at('q1', 95, monday - 2 * D)]), // 95, untouched
+      course('k3', 'Art', [at('r1', 70, monday + 2 * D)]), // new this week, nothing to compare with
+    ],
+  };
+  const g = B.gpaSnapshot(data, E.DEFAULT_SETTINGS);
+  eq(g.week, B.weekOf(monday).id);
+  eq(g.unweighted, 10 / 3); // A, A, C
+  eq(g.weekUnweighted, 3.5); // B and A on Monday
+  eq(g.weekMove, 5); // (+10 and 0) / 2
+  const c = B.classSnapshot(data.courses[0], data.syncedAt);
+  eq(c.percent, 90);
+  eq(c.weekPercent, 80);
+  eq(B.weekChange({ ...c, week: g.week }, 'percent', g.week), 10);
+  eq(B.weekChange({ ...c, week: g.week }, 'percent', '2026-01-05'), null, 'another week');
+  eq(B.classSnapshot(data.courses[2], data.syncedAt).weekPercent, null);
+});
+
+test('the week board ranks by change, splits ties, and leaves out anyone not synced', () => {
+  const wk = '2026-12-14';
+  const e = (uid, now, was, move, week = wk) => ({ uid, name: uid, weighted: now, weekWeighted: was, weekMove: move, week });
+  const r = B.rankedWeek([e('a', 4.0, 4.0, 0.2), e('b', 3.5, 3.3333, -1), e('c', 4.2, 4.2, 1.5), e('d', 3.0, 3.5, 0), e('z', 4.5, 3.0, 9, '2026-12-07')], 'weighted', wk);
+  eq(r.map((x) => x.entry.uid).join(''), 'bcadz');
+  eq(r.map((x) => String(x.place)).join(','), '1,2,3,4,null');
+  eq(r[0].value, 1 / 6);
+  eq(r[3].value, -0.5);
+});
+
 testAsync('two people on a GPA board and a class board', async () => {
   const shared = B.memoryBackend('ignored');
+  let time = T0 + 30 * D;
   const person = (uid, data) => {
     let memory = null;
-    return B.boardService({ backend: { ...shared, uid: async () => uid }, saved: { read: () => memory, write: (v) => { memory = v; } }, getData: () => data, getSettings: () => E.DEFAULT_SETTINGS });
+    return B.boardService({ backend: { ...shared, uid: async () => uid }, saved: { read: () => memory, write: (v) => { memory = v; } }, getData: () => data, getSettings: () => E.DEFAULT_SETTINGS, clock: () => time });
   };
   const mine = boardData();
   const theirs = boardData();
@@ -297,6 +357,15 @@ testAsync('two people on a GPA board and a class board', async () => {
   eq(res.owner, true);
   eq(B.ranked(res.entries, 'weighted')[0].entry.name, 'Maya');
 
+  // My place, and since when: it keeps its date until the place changes.
+  const joined = time;
+  eq(res.standing['semester:unweighted'].place, 2);
+  eq(res.standing['semester:unweighted'].since, joined);
+  time += 2 * D;
+  res = await me.open(code);
+  eq(res.standing['semester:unweighted'].since, joined, 'held');
+  eq(me.mine().boards[0].standing['semester:unweighted'].place, 2);
+
   // My grade improves and I sync again: the board shows the new GPA and the change.
   mine.courses[2].assignments = [a('x3', 'all', 95, 100)];
   mine.syncedAt = T0 + D;
@@ -306,6 +375,9 @@ testAsync('two people on a GPA board and a class board', async () => {
   eq(sam.unweighted, 3 + 2 / 3, 'new');
   eq(B.changeOf(sam, 'unweighted'), 2 / 3, 'change');
   eq(res.owner, false);
+  res = await me.open(code);
+  eq(res.standing['semester:unweighted'].place, 1, 'first now');
+  eq(res.standing['semester:unweighted'].since, time, 'new place, new date');
 
   const classCode = await me.create({ kind: 'class', name: 'Bio', courseId: 'c1' });
   await friend.join(classCode, 'c1');
