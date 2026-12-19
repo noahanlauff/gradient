@@ -1,17 +1,18 @@
 // Gradient Auto-Sync: the part that keeps time.
 //
-// Every half hour, while the browser is open, it opens a page nobody sees (offscreen.html)
-// that reads your grades from Schoology and hands them to Gradient. This file starts
+// Every 5 minutes, while the browser is open, it opens a page nobody sees (offscreen.html)
+// that looks at your grades in Schoology and hands them to Gradient when they changed. This file starts
 // that page, remembers the result, and closes the page again. If Schoology will not
 // answer the hidden page, it reads through a Schoology tab you have open instead.
 
 const SCHOOLOGY = 'https://fuhsd.schoology.com';
 
-const EVERY_MINUTES = 30;
+const EVERY_MINUTES = 5;
 const STUCK_AFTER = 3 * 60 * 1000;
 
 async function schedule() {
-  if (!(await chrome.alarms.get('check'))) chrome.alarms.create('check', { delayInMinutes: EVERY_MINUTES, periodInMinutes: EVERY_MINUTES });
+  const alarm = await chrome.alarms.get('check');
+  if (!alarm || alarm.periodInMinutes !== EVERY_MINUTES) chrome.alarms.create('check', { delayInMinutes: EVERY_MINUTES, periodInMinutes: EVERY_MINUTES });
 }
 
 async function check() {
@@ -59,8 +60,11 @@ async function readInTab() {
 
 async function save(msg) {
   const now = Date.now();
-  if (msg.ok) {
-    await chrome.storage.local.set({ status: 'ok', checkedAt: now, packed: msg.packed, syncedAt: msg.syncedAt, classes: msg.classes, error: '' });
+  if (msg.ok && msg.same) {
+    // The quick look found nothing new.
+    await chrome.storage.local.set({ status: 'ok', checkedAt: now, error: '' });
+  } else if (msg.ok) {
+    await chrome.storage.local.set({ status: 'ok', checkedAt: now, packed: msg.packed, syncedAt: msg.syncedAt, classes: msg.classes, error: '', mark: msg.mark || '', fullAt: now });
   } else {
     await chrome.storage.local.set({ status: msg.code === 'login' ? 'login' : 'error', checkedAt: now, error: String(msg.message || '').slice(0, 200) });
   }
@@ -82,6 +86,10 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (!msg || sender.id !== chrome.runtime.id) return undefined;
   if (msg.type === 'check-now') {
     check().then(() => respond({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'last') {
+    chrome.storage.local.get(['mark', 'fullAt']).then(respond);
     return true;
   }
   if (msg.type === 'read-in-tab') {

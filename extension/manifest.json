@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Gradient Auto-Sync",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Keeps Gradient up to date by re-checking your own Schoology grades while your browser is open. No password is read or stored.",
   "minimum_chrome_version": "116",
   "permissions": [
