@@ -219,7 +219,7 @@ function drawWelcome() {
     <section class="welcome">
       <div class="mark rise" style="--i:0">Gradient</div>
       <h1 class="rise" style="--i:2">Your grades and GPA on one screen.</h1>
-      <p class="rise" style="--i:3">Change any score to see what it would do to your grade. Real grades stay pink, what-if grades turn cyan, and nothing in Schoology is touched.</p>
+      <p class="rise" style="--i:3">A free, simple GPA tracker for your Schoology classes.</p>
       <div class="preview rise" style="--i:4" aria-hidden="true"><span class="p-real">87.4%</span><span class="p-arrow">→</span><span class="p-if">90.1%</span></div>
       ${Boards.hasPending() ? '<p class="invite-note rise" style="--i:4">You were invited to a group. Connect Schoology and you will land in it.</p>' : ''}
       <div class="cta rise" style="--i:5">
