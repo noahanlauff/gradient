@@ -46,3 +46,23 @@ python3 -m http.server 8770
 Open `tests/` in the browser to run the grade-maths tests.
 
 Gradient is a student project. It is not made by, or connected to, Schoology, PowerSchool or FUHSD.
+
+## Auto-sync (optional, computers only)
+
+`extension/` is a small browser extension for Chrome, Edge, Brave and Arc on a computer.
+Every 30 minutes while the browser is open it reads your own grades from Schoology with
+the login the browser already has, and hands them to Gradient, so your grades and your
+groups stay up to date without the bookmark.
+
+- It never sees your password, and it runs only in your own browser. There is no server.
+- It talks to two sites only: `fuhsd.schoology.com` (to read) and this site (to hand over).
+- If Schoology will not answer it in the background, it reads through a Schoology tab you
+  have open.
+- It does not work on phones. Keep using the bookmark there.
+
+To install it, open Gradient, press the sync button and pick **Auto-sync**. The download
+there is `gradient-autosync.zip`, which is the `extension/` folder zipped. After changing
+anything in `extension/`, zip it again so the download matches.
+
+`sync.js` and `extension/reader.js` share the code that reads Schoology. The part between
+the `>>> reader` and `<<< reader` lines must be the same in both; a test checks this.
