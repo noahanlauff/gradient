@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Gradient leaderboards. A copy of the rules set on the database, kept here for reference.
+// Gradient groups (called boards here). A copy of the rules set on the database, kept here for reference.
 //
 // boards/{code}                 one leaderboard; the 8-character code is the invite
 // boards/{code}/entries/{uid}   one person's line on that board
@@ -22,7 +22,7 @@ service cloud.firestore {
       return v == null || (v is number && v >= 0 && v <= max);
     }
     function entryOk(d, uid) {
-      return d.keys().hasOnly(['uid', 'name', 'updatedAt', 'weighted', 'unweighted', 'prevWeighted', 'prevUnweighted', 'count', 'percent', 'prevPercent', 'rounds'])
+      return d.keys().hasOnly(['uid', 'name', 'updatedAt', 'weighted', 'unweighted', 'prevWeighted', 'prevUnweighted', 'count', 'percent', 'prevPercent', 'rounds', 'week', 'weekWeighted', 'weekUnweighted', 'weekMove', 'weekPercent'])
         && d.uid == uid
         && text(d.name, 24)
         && between(d.get('updatedAt', null), 4000000000000)
@@ -33,7 +33,13 @@ service cloud.firestore {
         && between(d.get('count', null), 40)
         && between(d.get('percent', null), 200)
         && between(d.get('prevPercent', null), 200)
-        && (d.get('rounds', false) is bool);
+        && (d.get('rounds', false) is bool)
+        && d.get('week', '') is string
+        && d.get('week', '').size() <= 10
+        && between(d.get('weekWeighted', null), 5)
+        && between(d.get('weekUnweighted', null), 4)
+        && between(d.get('weekPercent', null), 200)
+        && (d.get('weekMove', null) == null || (d.get('weekMove', null) is number && d.get('weekMove', null) >= -200 && d.get('weekMove', null) <= 200));
     }
 
     match /boards/{code} {
