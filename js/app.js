@@ -2,6 +2,7 @@ import * as S from './store.js';
 import { state } from './store.js';
 import { impacts, historyOf, summarize, summaryText, letterOf, isCounted } from './engine.js';
 import { createChart, sparkline } from './chart.js';
+import * as Boards from './boardsui.js';
 
 const SCHOOLOGY = 'https://fuhsd.schoology.com';
 
@@ -71,7 +72,13 @@ function toast(text) {
 // ---- Routing ---------------------------------------------------------------
 
 function route() {
-  if (!state.data) return { name: 'welcome' };
+  const board = Boards.routeOf(location.hash);
+  if (!state.data) {
+    // An invite opened before any grades are loaded waits until the first sync.
+    if (board && board.name === 'join') Boards.setPending(board.id);
+    return { name: 'welcome' };
+  }
+  if (board) return board;
   const m = location.hash.match(/^#\/class\/(.+)$/);
   if (m) {
     const id = decodeURIComponent(m[1]);
@@ -90,6 +97,7 @@ let shownGpa = {};
 const seenEdited = new Set();
 
 function teardown() {
+  Boards.leaveBoards();
   if (chart) chart.destroy();
   if (ctx && ctx.observer) ctx.observer.disconnect();
   chart = null;
@@ -142,6 +150,9 @@ function draw(r, from) {
   updateStatus();
   if (r.name === 'welcome') drawWelcome();
   else if (r.name === 'home') drawHome();
+  else if (r.name === 'boards') Boards.drawList();
+  else if (r.name === 'board') Boards.drawBoard(r.id);
+  else if (r.name === 'join') Boards.drawJoin(r.id);
   else drawClass(r.id);
   current = r;
   if (r.name === 'home' && from && from.name === 'class') {
@@ -200,6 +211,7 @@ function drawWelcome() {
       <h1 class="rise" style="--i:2">Your grades and GPA on one screen.</h1>
       <p class="rise" style="--i:3">Change any score to see what it would do to your grade. Real grades stay pink, what-if grades turn cyan, and nothing in Schoology is touched.</p>
       <div class="preview rise" style="--i:4" aria-hidden="true"><span class="p-real">87.4%</span><span class="p-arrow">→</span><span class="p-if">90.1%</span></div>
+      ${Boards.hasPending() ? '<p class="invite-note rise" style="--i:4">You were invited to a leaderboard. Connect Schoology and you will land on it.</p>' : ''}
       <div class="cta rise" style="--i:5">
         <button class="btn primary" data-act="connect">Connect Schoology</button>
         <button class="btn" data-act="demo">Try the demo</button>
@@ -267,6 +279,11 @@ function drawHome() {
         ${gpaBlock('unweighted', 'Unweighted', g.now.unweighted, g.real.unweighted, 4, g.edited)}
       </div>
     </section>
+    <a class="card lb-link${intro ? ' rise' : ''}" style="--i:1" href="#/boards">
+      <span class="lb-ico">${Boards.PODIUM}</span>
+      <span class="lb-link-text"><b>Leaderboards</b><small>Compare your GPA or a class grade with friends</small></span>
+      <span class="chev" aria-hidden="true">›</span>
+    </a>
     <div class="section-head${intro ? ' rise' : ''}" style="--i:2">
       <h2>Classes</h2>
       <span class="micro">${state.data.student.name ? esc(state.data.student.name) + ' · ' : ''}${esc(rows[0] ? rows[0].course.period : '')}</span>
@@ -784,6 +801,7 @@ document.addEventListener('click', (e) => {
     S.resetAll();
     return swap(redraw);
   }
+  if (Boards.handle(act, actEl)) return;
   if (!ctx) return;
 
   const row = actEl.closest('.row');
@@ -895,7 +913,9 @@ window.addEventListener('hashchange', () => {
   render();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) updateStatus();
+  if (document.hidden) return;
+  updateStatus();
+  Boards.refreshOpen();
 });
 
 // ---- Start -------------------------------------------------------------------
@@ -906,7 +926,9 @@ async function boot() {
     try {
       const data = await S.decodeImport(location.hash.slice('#import='.length));
       S.setRealData(data);
-      history.replaceState(null, '', location.pathname + location.search + '#/');
+      Boards.synced();
+      const invite = Boards.takePending();
+      history.replaceState(null, '', location.pathname + location.search + (invite ? `#/join/${invite}` : '#/'));
       current = null;
       introPlayed = false;
       shownGpa = {};
@@ -924,4 +946,5 @@ async function boot() {
   render({ animate: false });
 }
 
+Boards.initBoards({ viewEl, $, $$, esc, one, two, ago, toast, openSheet, closeBtn, reduce, swap, ICON_X });
 boot();
