@@ -1,4 +1,5 @@
 import * as E from '../js/engine.js';
+import * as B from '../js/boards.js';
 
 const results = [];
 const near = (a, b, tol = 0.006) => a != null && b != null && Math.abs(a - b) <= tol;
@@ -207,6 +208,133 @@ test('level detection from the class name', () => {
   eq(E.detectLevel('Apparel Design'), 'regular');
 });
 
+// ---- Leaderboards ----
+
+const later = [];
+function testAsync(name, fn) {
+  later.push(fn().then(() => results.push({ name, ok: true }), (err) => results.push({ name, ok: false, error: String(err.message || err) })));
+}
+
+const boardData = () => ({
+  syncedAt: T0,
+  courses: [
+    { id: 'c1', title: 'AP Biology', weighted: false, reported: null, categories: [{ id: 'all', title: 'All', weight: null, reported: null }], assignments: [a('x1', 'all', 92, 100)] },
+    { id: 'c2', title: 'Chemistry Honors', weighted: false, reported: null, categories: [{ id: 'all', title: 'All', weight: null, reported: null }], assignments: [a('x2', 'all', 81, 100)] },
+    { id: 'c3', title: 'Amer Lit/Writ', weighted: false, reported: null, categories: [{ id: 'all', title: 'All', weight: null, reported: null }], assignments: [a('x3', 'all', 78.4, 100)] },
+  ],
+});
+
+test('board GPA uses the same rules for everyone', () => {
+  const custom = { ...E.DEFAULT_SETTINGS, apBoost: 3, honorsBoost: 2, plusMinus: true, levels: {}, excluded: {} };
+  const g = B.gpaSnapshot(boardData(), custom);
+  eq(g.unweighted, 3); // A, B, C
+  eq(g.weighted, 3.5); // 5 + 3.5 + 2
+  eq(g.count, 3);
+  eq(B.gpaSnapshot(boardData(), { ...custom, excluded: { c3: true } }).count, 2);
+});
+
+test('class board letter keeps its plus or minus', () => {
+  const s = B.classSnapshot(boardData().courses[2]);
+  eq(s.percent, 78.4);
+  eq(B.boardLetter(s), 'C+');
+  eq(B.boardLetter(B.classSnapshot(boardData().courses[0])), 'A-');
+});
+
+test('a change is remembered until the number moves again', () => {
+  const first = B.nextEntry(null, { uid: 'u', name: 'Sam', updatedAt: 1, percent: 80 });
+  eq(first.dirty, true);
+  eq(first.entry.prevPercent, null);
+  const same = B.nextEntry(first.entry, { uid: 'u', name: 'Sam', updatedAt: 1, percent: 80 });
+  eq(same.dirty, false);
+  const moved = B.nextEntry(first.entry, { uid: 'u', name: 'Sam', updatedAt: 2, percent: 82.5 });
+  eq(moved.entry.prevPercent, 80);
+  eq(B.changeOf(moved.entry, 'percent'), 2.5);
+  const resynced = B.nextEntry(moved.entry, { uid: 'u', name: 'Sam', updatedAt: 3, percent: 82.5 });
+  eq(resynced.entry.prevPercent, 80, 'kept');
+  const down = B.nextEntry(resynced.entry, { uid: 'u', name: 'Sam', updatedAt: 4, percent: 79 });
+  eq(B.changeOf(down.entry, 'percent'), -3.5);
+});
+
+test('ranking shares a place on ties and puts empty last', () => {
+  const r = B.ranked([{ uid: 'a', name: 'A', weighted: 3.5 }, { uid: 'b', name: 'B', weighted: 4 }, { uid: 'c', name: 'C', weighted: 3.5 }, { uid: 'd', name: 'D', weighted: null }], 'weighted');
+  eq(r.map((x) => x.entry.uid).join(''), 'bacd');
+  eq(r.map((x) => String(x.place)).join(','), '1,2,2,null');
+  eq(B.ordinal(1) + B.ordinal(2) + B.ordinal(3) + B.ordinal(11) + B.ordinal(22), '1st2nd3rd11th22nd');
+});
+
+test('entries from other people are cleaned', () => {
+  const e = B.cleanEntry({ uid: 'x', name: '  <img src=x>  Bob\n', weighted: 99, unweighted: 3.2, prevWeighted: 'high', updatedAt: 5 }, 'gpa');
+  eq(e.name, 'img src=x Bob');
+  eq(e.weighted, null);
+  eq(e.unweighted, 3.2);
+  eq(e.prevWeighted, null);
+  eq(B.cleanEntry({ name: 'no id' }, 'gpa'), null);
+  eq(B.cleanBoard({ code: 'short', kind: 'gpa' }), null);
+  eq(B.tidyCode('abcd-2345 '), 'ABCD2345');
+  eq(B.validCode(B.makeCode()), true);
+});
+
+testAsync('two people on a GPA board and a class board', async () => {
+  const shared = B.memoryBackend('ignored');
+  const person = (uid, data) => {
+    let memory = null;
+    return B.boardService({ backend: { ...shared, uid: async () => uid }, saved: { read: () => memory, write: (v) => { memory = v; } }, getData: () => data, getSettings: () => E.DEFAULT_SETTINGS });
+  };
+  const mine = boardData();
+  const theirs = boardData();
+  theirs.courses[0].assignments = [a('y1', 'all', 99, 100)];
+  theirs.courses[1].assignments = [a('y2', 'all', 95, 100)];
+  const me = person('me', mine);
+  const friend = person('friend', theirs);
+  me.setName('Sam');
+  friend.setName('Maya');
+
+  const code = await me.create({ kind: 'gpa', name: 'Lunch table' });
+  eq((await friend.find(code)).name, 'Lunch table');
+  await friend.join(code);
+  let res = await me.open(code);
+  eq(res.entries.length, 2);
+  eq(res.owner, true);
+  eq(B.ranked(res.entries, 'weighted')[0].entry.name, 'Maya');
+
+  // My grade improves and I sync again: the board shows the new GPA and the change.
+  mine.courses[2].assignments = [a('x3', 'all', 95, 100)];
+  mine.syncedAt = T0 + D;
+  await me.pushAll();
+  res = await friend.open(code);
+  const sam = res.entries.find((e) => e.name === 'Sam');
+  eq(sam.unweighted, 3 + 2 / 3, 'new');
+  eq(B.changeOf(sam, 'unweighted'), 2 / 3, 'change');
+  eq(res.owner, false);
+
+  const classCode = await me.create({ kind: 'class', name: 'Bio', courseId: 'c1' });
+  await friend.join(classCode, 'c1');
+  res = await me.open(classCode);
+  eq(res.board.classTitle, 'AP Biology');
+  eq(B.ranked(res.entries, 'percent').map((r) => r.entry.percent).join(','), '99,92');
+
+  await friend.leave(classCode);
+  eq((await me.open(classCode)).entries.length, 1);
+
+  // Removing someone sticks: they see they were removed, and cannot add themselves back.
+  const third = person('third', boardData());
+  third.setName('Leo');
+  await third.join(code);
+  eq((await me.open(code)).entries.length, 3);
+  await me.kick(code, 'third');
+  const gone = await third.open(code);
+  eq(gone.removed, true);
+  eq(third.mine().boards.length, 0);
+  let refused = false;
+  try { await third.join(code); } catch (e) { refused = true; }
+  eq(refused, true);
+  eq((await me.open(code)).entries.length, 2);
+
+  await me.destroy(code);
+  eq(await friend.open(code), null);
+});
+
+await Promise.all(later);
 window.__results = results;
 const failed = results.filter((r) => !r.ok);
 document.getElementById('out').textContent =
