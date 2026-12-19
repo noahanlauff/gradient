@@ -209,7 +209,14 @@ function redraw() {
 
 function updateStatus() {
   if (!state.data || statusEl.classList.contains('live')) return;
-  statusEl.textContent = state.data.source === 'demo' ? 'Demo grades' : `Synced ${ago(state.data.syncedAt)}`;
+  if (state.data.source === 'demo') {
+    statusEl.textContent = 'Demo grades';
+    return;
+  }
+  // With auto-sync on, a check that found nothing new still counts: the grades shown
+  // were confirmed against Schoology at that moment.
+  const checked = extension && extension.status === 'ok' && extension.checkedAt ? extension.checkedAt : 0;
+  statusEl.textContent = `Synced ${ago(Math.max(state.data.syncedAt, checked))}`;
 }
 
 // ---- Welcome ---------------------------------------------------------------
@@ -1038,8 +1045,10 @@ window.addEventListener('message', (e) => {
   // Only the extension sends these: its script on this page, or its own hidden page.
   const ours = embedded ? e.source === window.parent && e.origin === EXTENSION : e.source === window && e.origin === location.origin;
   if (!ours) return;
-  if (m.gradient === 'extension') extension = { status: String(m.status || ''), checkedAt: Number(m.checkedAt) || null };
-  else if (m.gradient === 'fresh' && typeof m.packed === 'string') takeFresh(m.packed).then(() => tell('done'));
+  if (m.gradient === 'extension') {
+    extension = { status: String(m.status || ''), checkedAt: Number(m.checkedAt) || null };
+    if (!embedded) updateStatus();
+  } else if (m.gradient === 'fresh' && typeof m.packed === 'string') takeFresh(m.packed).then(() => tell('done'));
 });
 
 // ---- Start -------------------------------------------------------------------
@@ -1073,3 +1082,5 @@ async function boot() {
 
 Boards.initBoards({ viewEl, $, $$, esc, one, two, ago, toast, openSheet, closeBtn, reduce, swap, ICON_X });
 boot().then(() => tell('ready'));
+// Keep "synced 5 min ago" honest while the page sits open.
+if (!embedded) setInterval(updateStatus, 30000);
